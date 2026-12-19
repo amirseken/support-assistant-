@@ -4,6 +4,9 @@ from langchain_openai import ChatOpenAI
 from typing import Literal, TypedDict, Annotated
 from pydantic import BaseModel, Field
 
+from langchain_core.caches import InMemoryCache
+from langchain_core.globals import set_llm_cache
+
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough
@@ -28,6 +31,9 @@ class State(TypedDict):
     docs: list[str]
     rewrites: int
     query: str
+
+
+set_llm_cache(InMemoryCache())
 
 def make_llm(model: str):
     return ChatOpenAI(
@@ -103,8 +109,21 @@ class Grade(BaseModel):
     """Relevance check for one retrieved document."""
     relevant: Literal["yes", "no"] = Field(description="'yes' only if the document directly answers the question, 'no' if it only covers a related topic")
 
-grader_llm = llm_big.with_structured_output(Grade)
+class BatchGrade(BaseModel):
+    """Which retrieved documents are relevant to the question."""
+    relevant_ids: list[int] = Field(
+        description="Numbers of the documents that directly answer the question, or the main part of it. "
+                    "Empty list if none do."
+    )
+#grader_llm = llm_big.with_structured_output(Grade)
+grader_batch_llm = llm_big.with_structured_output(BatchGrade)
 
+def pick_docs(docs, ids):
+    """Keep only the docs whose 1-based number is in ids."""
+    wanted = set(ids)
+    return [d for i, d in enumerate(docs, start=1) if i in wanted]
+
+'''
 def grade(state: State):
     question = state["query"]
 
@@ -124,6 +143,32 @@ def grade(state: State):
 
     print(f"[grade] kept {len(relevant_docs)} of {len(state['docs'])} docs")
     return {"docs": relevant_docs}
+
+'''
+
+def grade(state: State):
+    question = state["query"]
+    docs = state["docs"]
+
+    if not docs:
+        return {"docs": []}
+
+    numbered = "\n\n".join(
+        f"[{i}] {doc.page_content}" for i, doc in enumerate(docs, start=1)
+    )
+    result = grader_batch_llm.invoke(
+        "You are grading retrieved documents for a question.\n\n"
+        f"Question: {question}\n\n"
+        f"Documents:\n{numbered}\n\n"
+        "Return the numbers of the documents that answer the question or the main part of it. "
+        "A document about a related but different topic does not count. "
+        "Return an empty list if none are relevant."
+    )
+
+    relevant_docs = pick_docs(docs, result.relevant_ids)
+    print(f"[grade] kept {len(relevant_docs)} of {len(docs)} docs | ids={result.relevant_ids}")
+    return {"docs": relevant_docs}
+
  
 MAX_RETRIES = 2
 

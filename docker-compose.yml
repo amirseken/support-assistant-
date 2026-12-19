@@ -2,11 +2,11 @@ services:
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "8000:7860"
     environment:
       - GROQ_API_KEY=${GROQ_API_KEY}
     volumes:
-      - appdata:/data
+      - appdata:/home/user/data
 
 volumes:
   appdata:

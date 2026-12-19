@@ -1,17 +1,21 @@
 FROM python:3.10-slim
 
-WORKDIR /app
+# non-root user, required by Hugging Face
+RUN useradd -m -u 1000 user
+USER user
+ENV HOME=/home/user \
+    PATH=/home/user/.local/bin:$PATH
+WORKDIR $HOME/app
 
-# install dependencies first, so Docker can cache this layer
-COPY requirements.txt .
+COPY --chown=user requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# then copy the code
-COPY app ./app
+COPY --chown=user app ./app
 
-# keep the database and the embedding model on a volume
-ENV CHECKPOINT_DB=/data/checkpoints.db
-ENV FASTEMBED_CACHE_PATH=/data/fastembed
+# database and embedding model live here
+RUN mkdir -p $HOME/data
+ENV CHECKPOINT_DB=/home/user/data/checkpoints.db
+ENV FASTEMBED_CACHE_PATH=/home/user/data/fastembed
 
-EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+EXPOSE 7860
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860}"]

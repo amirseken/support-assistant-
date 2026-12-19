@@ -50,4 +50,16 @@ def test_grade_good_docs_win_even_at_cap():
     assert route_after_grade(state) == "generate"
 
 
-    
+from app.graph import pick_docs
+
+
+def test_pick_docs_keeps_chosen_numbers():
+    assert pick_docs(["a", "b", "c"], [1, 3]) == ["a", "c"]
+
+
+def test_pick_docs_ignores_bad_numbers():
+    assert pick_docs(["a", "b"], [7, 0]) == []
+
+
+def test_pick_docs_empty():
+    assert pick_docs(["a", "b"], []) == []

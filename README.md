@@ -147,8 +147,8 @@ A blocking call inside `async def` freezes the event loop for every user, while 
 - [x] Grade all retrieved documents in one model call
 - [x] Dockerfile and `docker compose` with the database on a volume
 - [x] Deploy and add the live URL
-- [ ] Measure end-to-end answer quality (run the 28 questions through the live API) and latency
-- [ ] Tests of the full graph with a fake language model
+- [x] Measure end-to-end answer quality (run the 28 questions through the live API) and latency
+- [x] Tests of the full graph with a fake language model
 - [ ] Persistent database (for example Postgres) for the hosted version
 
 ## Project layout

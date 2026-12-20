@@ -1,1 +1,3 @@
+
+
 Concurrency: the model calls use LangChain's synchronous API, and the FastAPI endpoints are plain def functions, so FastAPI runs each request in its thread pool. A load test with a simulated 0.5 s model call handled 100 concurrent requests in 2.0 s, against 10.1 s for 20 requests when a blocking call was placed inside async def. Moving to full async (async nodes, ainvoke, an async checkpointer) is the next scaling step.

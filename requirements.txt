@@ -8,12 +8,8 @@ pydantic
 langgraph-checkpoint-sqlite
 pytest
 httpx
-langchain_huggingface
-sentence-transformers
-langchain-community 
-rank-bm25
 python-dotenv
 fastembed
 fastapi  
 langgraph-checkpoint-sqlite
- 
+pytest<9

@@ -13,12 +13,57 @@ import os
 import sqlite3
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-app = FastAPI()
+import time
+import threading
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+from fastapi import Depends, Request
 
+app = FastAPI()
+PER_IP_LIMIT = int(os.environ.get("PER_IP_LIMIT", "6"))   # requests per window
+PER_IP_WINDOW = 60                                         # seconds
+DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "25"))     # chat requests per UTC day
+
+_lock = threading.Lock()
+_hits = defaultdict(deque)
+_daily = {"day": None, "count": 0}
+
+
+def client_ip(request: Request) -> str:
+    # behind a host's proxy the real address is in this header
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def check_limits(request: Request):
+    now = time.time()
+    ip = client_ip(request)
+    with _lock:
+        q = _hits[ip]
+        while q and now - q[0] > PER_IP_WINDOW:
+            q.popleft()
+        if len(q) >= PER_IP_LIMIT:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many requests. Please wait a minute.",
+                headers={"Retry-After": str(PER_IP_WINDOW)},
+            )
+        today = datetime.now(timezone.utc).date().isoformat()
+        if _daily["day"] != today:
+            _daily.update(day=today, count=0)
+        if _daily["count"] >= DAILY_LIMIT:
+            raise HTTPException(
+                status_code=429,
+                detail="Daily demo limit reached. Please try again tomorrow.",
+            )
+        q.append(now)
+        _daily["count"] += 1
 
 class ChatRequest(BaseModel):
     thread_id: str
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=500)
 
 
 class ResumeRequest(BaseModel):
@@ -51,7 +96,7 @@ def has_pending_approval(cfg: dict) -> bool:
      
     return any(task.interrupts for task in snapshot.tasks)
 
-@app.post("/chat")
+@app.post("/chat", dependencies=[Depends(check_limits)])
 def chat(request: ChatRequest):
     cfg = config_for(request.thread_id)
     if has_pending_approval(cfg):
@@ -64,7 +109,7 @@ def chat(request: ChatRequest):
 
     return to_response(out)
 
-@app.post("/resume")
+@app.post("/resume", dependencies=[Depends(check_limits)])
 def resume(request: ResumeRequest):
     cfg = config_for(request.thread_id)
     if not has_pending_approval(cfg):        # nothing is waiting on this thread
@@ -119,7 +164,7 @@ def stream_events(graph_input, cfg):
 
 HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
-@app.post("/chat/stream")
+@app.post("/chat/stream", dependencies=[Depends(check_limits)])
 def chat_stream(request: ChatRequest):
     cfg = config_for(request.thread_id)
     if has_pending_approval(cfg):
@@ -128,7 +173,7 @@ def chat_stream(request: ChatRequest):
     return StreamingResponse(stream_events({"messages": [HumanMessage(request.message)]}, cfg),
                              media_type="text/event-stream", headers=HEADERS)
 
-@app.post("/resume/stream")
+@app.post("/resume/stream", dependencies=[Depends(check_limits)])
 def resume_stream(request: ResumeRequest):
     cfg = config_for(request.thread_id)
     if not has_pending_approval(cfg):
